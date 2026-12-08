@@ -1,0 +1,20 @@
+[package]
+name = "kets-cli"
+description = "Command-line runner for OpenQASM 2.0 programs, powered by the Kets quantum emulator"
+keywords = ["quantum", "simulator", "qasm", "cli"]
+categories = ["science", "simulation", "command-line-utilities"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "kets"
+path = "src/main.rs"
+
+[dependencies]
+kets = { path = "../kets", version = "0.1.0" }
+clap = { version = "4.6", features = ["derive"] }

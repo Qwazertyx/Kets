@@ -13,3 +13,9 @@ authors.workspace = true
 
 [dependencies]
 num-complex = "0.4"
+rayon = { version = "1.11", optional = true }
+
+[features]
+default = ["parallel"]
+# Multi-threaded gate application (disable for WebAssembly).
+parallel = ["dep:rayon"]
