@@ -14,6 +14,8 @@ pub const MAX_QUBITS: usize = 30;
 pub enum Op {
     /// Apply `matrix` to `target` if all `controls` are `|1⟩`.
     Gate {
+        /// Display name of the single-qubit gate on `target`, e.g. `h` or `rz(π/2)`.
+        label: String,
         matrix: Matrix2,
         target: usize,
         controls: Vec<usize>,
@@ -32,7 +34,7 @@ pub enum Op {
     },
 }
 
-/// A named classical register, used to format measurement results.
+/// A named register of qubits or classical bits, laid out from index `start`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Register {
     pub name: String,
@@ -51,34 +53,44 @@ pub type Counts = BTreeMap<String, u64>;
 pub struct Circuit {
     num_qubits: usize,
     num_clbits: usize,
+    qregs: Vec<Register>,
     cregs: Vec<Register>,
     ops: Vec<Op>,
 }
 
 impl Circuit {
-    /// An empty circuit with a single classical register `c`.
+    /// An empty circuit with one quantum register `q` and one classical register `c`.
     pub fn new(num_qubits: usize, num_clbits: usize) -> Self {
-        let cregs = if num_clbits == 0 {
-            vec![]
-        } else {
-            vec![Register {
-                name: "c".into(),
-                start: 0,
-                size: num_clbits,
-            }]
+        let reg = |name: &str, size| {
+            (size > 0)
+                .then(|| Register {
+                    name: name.into(),
+                    start: 0,
+                    size,
+                })
+                .into_iter()
+                .collect()
         };
-        Self::with_registers(num_qubits, cregs)
+        Self::with_registers(reg("q", num_qubits), reg("c", num_clbits))
     }
 
-    /// An empty circuit with the given classical registers (laid out back to back).
-    pub fn with_registers(num_qubits: usize, cregs: Vec<Register>) -> Self {
-        let num_clbits = cregs.iter().map(|r| r.size).sum();
+    /// An empty circuit with the given registers, each kind laid out back to back.
+    pub fn with_registers(qregs: Vec<Register>, cregs: Vec<Register>) -> Self {
         Self {
-            num_qubits,
-            num_clbits,
+            num_qubits: qregs.iter().map(|r| r.size).sum(),
+            num_clbits: cregs.iter().map(|r| r.size).sum(),
+            qregs,
             cregs,
             ops: vec![],
         }
+    }
+
+    pub fn qregs(&self) -> &[Register] {
+        &self.qregs
+    }
+
+    pub fn cregs(&self) -> &[Register] {
+        &self.cregs
     }
 
     pub fn num_qubits(&self) -> usize {
@@ -124,14 +136,21 @@ impl Circuit {
         }
     }
 
-    /// Applies a single-qubit gate.
-    pub fn gate(&mut self, matrix: Matrix2, target: usize) -> &mut Self {
-        self.controlled(matrix, &[], target)
+    /// Applies a single-qubit gate; `label` is its display name.
+    pub fn gate(&mut self, label: &str, matrix: Matrix2, target: usize) -> &mut Self {
+        self.controlled(label, matrix, &[], target)
     }
 
-    /// Applies a multi-controlled single-qubit gate.
-    pub fn controlled(&mut self, matrix: Matrix2, controls: &[usize], target: usize) -> &mut Self {
+    /// Applies a multi-controlled single-qubit gate; `label` names the gate on `target`.
+    pub fn controlled(
+        &mut self,
+        label: &str,
+        matrix: Matrix2,
+        controls: &[usize],
+        target: usize,
+    ) -> &mut Self {
         self.push(Op::Gate {
+            label: label.into(),
             matrix,
             target,
             controls: controls.to_vec(),
@@ -139,15 +158,15 @@ impl Circuit {
     }
 
     pub fn h(&mut self, q: usize) -> &mut Self {
-        self.gate(gates::h(), q)
+        self.gate("h", gates::h(), q)
     }
 
     pub fn x(&mut self, q: usize) -> &mut Self {
-        self.gate(gates::x(), q)
+        self.gate("x", gates::x(), q)
     }
 
     pub fn cx(&mut self, control: usize, target: usize) -> &mut Self {
-        self.controlled(gates::x(), &[control], target)
+        self.controlled("x", gates::x(), &[control], target)
     }
 
     pub fn measure(&mut self, qubit: usize, clbit: usize) -> &mut Self {
@@ -181,6 +200,7 @@ impl Circuit {
                     matrix,
                     target,
                     controls,
+                    ..
                 } => state.apply(matrix, *target, controls),
                 Op::Measure { .. } => {}
                 Op::Reset(_) | Op::If { .. } => {
@@ -221,12 +241,12 @@ impl Circuit {
                 for &(qubit, clbit) in &measures {
                     bits[clbit] = index >> qubit & 1 == 1;
                 }
-                *counts.entry(self.format(&bits)).or_default() += 1;
+                *counts.entry(self.format_bits(&bits)).or_default() += 1;
             }
         } else {
             for _ in 0..shots {
                 let bits = self.run_shot(&mut rng);
-                *counts.entry(self.format(&bits)).or_default() += 1;
+                *counts.entry(self.format_bits(&bits)).or_default() += 1;
             }
         }
         Ok(counts)
@@ -251,15 +271,28 @@ impl Circuit {
     }
 
     fn run_shot(&self, rng: &mut Rng) -> Vec<bool> {
-        let mut state = StateVector::new(self.num_qubits);
-        let mut bits = vec![false; self.num_clbits];
-        for op in &self.ops {
-            apply_op(op, &mut state, &mut bits, rng);
-        }
-        bits
+        self.simulate(&self.ops, rng).1
     }
 
-    fn format(&self, bits: &[bool]) -> String {
+    fn simulate(&self, ops: &[Op], rng: &mut Rng) -> (StateVector, Vec<bool>) {
+        let mut state = StateVector::new(self.num_qubits);
+        let mut bits = vec![false; self.num_clbits];
+        for op in ops {
+            apply_op(op, &mut state, &mut bits, rng);
+        }
+        (state, bits)
+    }
+
+    /// The state and classical bits after the first `steps` operations of a
+    /// single shot. Measurements collapse the state at random, driven by `seed`.
+    pub fn state_after(&self, steps: usize, seed: u64) -> Result<(StateVector, Vec<bool>), Error> {
+        self.check_size()?;
+        let ops = &self.ops[..steps.min(self.ops.len())];
+        Ok(self.simulate(ops, &mut Rng::new(seed)))
+    }
+
+    /// Formats classical bits like a [`Counts`] key.
+    pub fn format_bits(&self, bits: &[bool]) -> String {
         self.cregs
             .iter()
             .rev()
@@ -281,6 +314,7 @@ fn apply_op(op: &Op, state: &mut StateVector, bits: &mut [bool], rng: &mut Rng) 
             matrix,
             target,
             controls,
+            ..
         } => state.apply(matrix, *target, controls),
         Op::Measure { qubit, clbit } => bits[*clbit] = state.measure(*qubit, rng),
         Op::Reset(q) => state.reset(*q, rng),
@@ -332,6 +366,7 @@ mod tests {
             clbits: vec![0, 1],
             value: 1,
             ops: vec![Op::Gate {
+                label: "x".into(),
                 matrix: gates::x(),
                 target: 1,
                 controls: vec![],
@@ -339,6 +374,19 @@ mod tests {
         });
         c.measure(1, 1);
         assert_eq!(c.run(20, 0).unwrap()["11"], 20);
+    }
+
+    #[test]
+    fn state_after_steps() {
+        let mut c = Circuit::new(2, 2);
+        c.h(0).cx(0, 1).measure(0, 0);
+        let (s, _) = c.state_after(1, 0).unwrap();
+        assert!((s.prob_one(0) - 0.5).abs() < 1e-12 && s.prob_one(1) < 1e-12);
+        let (s, bits) = c.state_after(99, 0).unwrap();
+        let p = s.prob_one(0);
+        assert!(p < 1e-12 || p > 1.0 - 1e-12, "measurement must collapse");
+        assert_eq!(bits[0], p > 0.5);
+        assert_eq!(c.qregs()[0].name, "q");
     }
 
     #[test]

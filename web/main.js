@@ -1,4 +1,7 @@
-import init, { run, statevector, example_names, example_source, version } from "./pkg/kets_wasm.js";
+import init, {
+  run, statevector, circuit_json, state_after, bits_after, example_names, example_source, version,
+} from "./pkg/kets_wasm.js";
+import { drawCircuit, describe } from "./circuit.js";
 
 const $ = (id) => document.getElementById(id);
 const MAX_ROWS = 32;
@@ -11,12 +14,28 @@ for (const name of example_names()) {
 }
 const wanted = new URLSearchParams(location.search).get("example");
 if (example_source(wanted ?? "") !== undefined) $("example").value = wanted;
-const load = () => { $("source").value = example_source($("example").value); execute(); };
+const load = () => { $("source").value = example_source($("example").value); step = 0; execute(); };
 $("example").addEventListener("change", load);
 $("run").addEventListener("click", execute);
 $("source").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); execute(); }
 });
+
+// Step-by-step view: `step` operations of one random shot have been applied.
+let step = 0;
+let circuit = null;
+let stepSource = "";
+let stepSeed = 0;
+const setStep = (k) => { step = Math.max(0, Math.min(k, circuit?.ops.length ?? 0)); renderStep(); };
+$("prev").addEventListener("click", () => setStep(step - 1));
+$("next").addEventListener("click", () => setStep(step + 1));
+$("step").addEventListener("input", (e) => setStep(Number(e.target.value)));
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("textarea, input, select") || !circuit) return;
+  if (e.key === "ArrowLeft") setStep(step - 1);
+  if (e.key === "ArrowRight") setStep(step + 1);
+});
+
 load();
 
 function execute() {
@@ -35,10 +54,39 @@ function execute() {
     $("counts").replaceChildren();
   }
   try {
-    renderState(statevector(source));
+    renderState(statevector(source), $("state"));
   } catch (e) {
     $("state").replaceChildren(hint(String(e.message ?? e)));
   }
+  try {
+    circuit = JSON.parse(circuit_json(source));
+    stepSource = source;
+    stepSeed = seed;
+    setStep(step);
+  } catch {
+    circuit = null;
+    $("diagram").replaceChildren(hint("Fix the program to see its circuit."));
+    $("stepper").hidden = true;
+  }
+}
+
+function renderStep() {
+  const n = circuit.ops.length;
+  $("stepper").hidden = false;
+  drawCircuit($("diagram"), circuit, step, setStep);
+  $("step").max = n;
+  $("step").value = step;
+  $("step-label").textContent = `Step ${step} of ${n}`;
+  $("prev").disabled = step === 0;
+  $("next").disabled = step === n;
+  const { title, text } = step === 0
+    ? { title: "Start", text: "Every qubit begins in |0⟩. Press → or click a gate to apply the circuit one operation at a time." }
+    : describe(circuit.ops[step - 1], circuit.qubits);
+  $("step-title").textContent = title;
+  $("step-text").textContent = text;
+  renderState(state_after(stepSource, step, stepSeed), $("step-state"));
+  const bits = bits_after(stepSource, step, stepSeed);
+  $("step-bits").textContent = bits ? `Classical bits: ${bits}` : "";
 }
 
 function showError(e) {
@@ -85,7 +133,7 @@ function renderCounts(counts, shots) {
   $("counts").replaceChildren(...out);
 }
 
-function renderState(flat) {
+function renderState(flat, target) {
   const n = Math.log2(flat.length / 2);
   const amps = [];
   for (let i = 0; i < flat.length / 2; i++) {
@@ -99,5 +147,5 @@ function renderState(flat) {
     bar(`|${i.toString(2).padStart(n, "0")}⟩`, p, `${fmt(re)} ${fmt(im)}i`, Math.atan2(im, re)),
   );
   if (amps.length > MAX_ROWS) out.push(hint(`Showing the ${MAX_ROWS} largest of ${amps.length} non-zero amplitudes.`));
-  $("state").replaceChildren(...out);
+  target.replaceChildren(...out);
 }

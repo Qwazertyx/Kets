@@ -20,6 +20,9 @@ browser through WebAssembly.
   `qelib1.inc`, plus the extra gates Qiskit emits (`sx`, `p`, `rzz`, `cp`, …).
 - **Mid-circuit measurement**: classically controlled operations work
   (see the [teleportation example](examples/teleport.qasm)).
+- **Beginner-friendly demo**: the browser shows the circuit diagram and lets
+  you step through it gate by gate, with the state and a plain-English
+  explanation after each operation.
 - **Reproducible**: every run takes a seed.
 - **Light**: the core depends only on `num-complex` (plus optional `rayon` for
   multi-threading); the WebAssembly build is about 150 KB.

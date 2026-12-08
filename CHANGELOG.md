@@ -14,5 +14,8 @@ All notable changes to this project are documented here. The format follows
   `qelib1.inc` and the extra gates Qiskit emits.
 - Gate matrices validated against Qiskit (`scripts/gen_reference.py`).
 - `kets` command-line tool: `run` (histogram or JSON) and `state`.
-- WebAssembly bindings and an in-browser demo.
+- WebAssembly bindings and an in-browser demo, with a circuit diagram and a
+  step-by-step mode that explains each operation.
+- `Circuit::state_after` (state after the first operations of one shot),
+  gate labels, and named quantum registers.
 - Six example programs, each checked by the test suite.

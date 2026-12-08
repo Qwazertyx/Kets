@@ -254,8 +254,7 @@ impl Parser {
         while self.peek().is_some() {
             self.statement()?;
         }
-        let num_qubits = self.qregs.iter().map(|r| r.size).sum();
-        let mut circuit = Circuit::with_registers(num_qubits, self.cregs);
+        let mut circuit = Circuit::with_registers(self.qregs, self.cregs);
         for op in self.ops {
             circuit.push(op);
         }
@@ -739,8 +738,9 @@ impl Parser {
         Ok(())
     }
 
-    fn emit(&mut self, matrix: Matrix2, controls: &[usize], target: usize) {
+    fn emit(&mut self, label: String, matrix: Matrix2, controls: &[usize], target: usize) {
         self.ops.push(Op::Gate {
+            label,
             matrix,
             target,
             controls: controls.to_vec(),
@@ -784,11 +784,13 @@ impl Parser {
             _ => None,
         };
         if let Some((m, n)) = single {
-            // The last qubit is the target, the ones before it are controls.
-            self.emit(m, &q[..n], q[n]);
+            // The last qubit is the target, the ones before it are controls;
+            // the label names the gate on the target (`cp(θ)` -> `p(θ)`).
+            let base = &name.to_lowercase()[n..];
+            self.emit(label(base, a), m, &q[..n], q[n]);
             return;
         }
-        let cx = |s: &mut Self, c: usize, t: usize| s.emit(x(), &[c], t);
+        let cx = |s: &mut Self, c: usize, t: usize| s.emit("x".into(), x(), &[c], t);
         match name {
             "swap" => {
                 cx(self, q[0], q[1]);
@@ -797,27 +799,88 @@ impl Parser {
             }
             "cswap" => {
                 cx(self, q[2], q[1]);
-                self.emit(x(), &[q[0], q[1]], q[2]);
+                self.emit("x".into(), x(), &[q[0], q[1]], q[2]);
                 cx(self, q[2], q[1]);
             }
             "rzz" => {
                 cx(self, q[0], q[1]);
-                self.emit(rz(a[0]), &[], q[1]);
+                self.emit(label("rz", a), rz(a[0]), &[], q[1]);
                 cx(self, q[0], q[1]);
             }
             "rxx" => {
-                q.iter().for_each(|&i| self.emit(h(), &[], i));
+                q.iter().for_each(|&i| self.emit("h".into(), h(), &[], i));
                 self.builtin("rzz", a, q);
-                q.iter().for_each(|&i| self.emit(h(), &[], i));
+                q.iter().for_each(|&i| self.emit("h".into(), h(), &[], i));
             }
             _ => unreachable!("arity table and builtin() disagree on `{name}`"),
         }
     }
 }
 
+/// `rx(π/2)`-style display name.
+fn label(name: &str, params: &[f64]) -> String {
+    if params.is_empty() {
+        return name.into();
+    }
+    let p: Vec<String> = params.iter().map(|&v| angle(v)).collect();
+    format!("{name}({})", p.join(","))
+}
+
+/// Writes simple multiples of π as fractions (`3π/4`), anything else as a decimal.
+fn angle(v: f64) -> String {
+    let r = v / PI;
+    for q in 1..=8 {
+        let n = (r * q as f64).round();
+        if (r * q as f64 - n).abs() < 1e-9 {
+            if n == 0.0 {
+                return "0".into();
+            }
+            let sign = if n < 0.0 { "-" } else { "" };
+            let num = if n.abs() == 1.0 {
+                String::new()
+            } else {
+                n.abs().to_string()
+            };
+            let den = if q == 1 {
+                String::new()
+            } else {
+                format!("/{q}")
+            };
+            return format!("{sign}{num}π{den}");
+        }
+    }
+    let s = format!("{v:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels() {
+        assert_eq!(label("h", &[]), "h");
+        assert_eq!(label("rx", &[PI / 2.0]), "rx(π/2)");
+        assert_eq!(
+            label("u", &[-3.0 * PI / 4.0, 0.0, 2.0 * PI]),
+            "u(-3π/4,0,2π)"
+        );
+        assert_eq!(label("p", &[0.25]), "p(0.25)");
+        let c =
+            parse("include \"qelib1.inc\"; qreg q[2]; cp(pi/4) q[0], q[1]; ccx q[0], q[1], q[1];");
+        assert!(c.is_err());
+        let c = parse("include \"qelib1.inc\"; qreg q[3]; cp(pi/4) q[0], q[1]; CX q[1], q[2];")
+            .unwrap();
+        let labels: Vec<&str> = c
+            .ops()
+            .iter()
+            .map(|op| match op {
+                Op::Gate { label, .. } => label.as_str(),
+                _ => "",
+            })
+            .collect();
+        assert_eq!(labels, ["p(π/4)", "x"]);
+    }
 
     fn counts(src: &str) -> crate::Counts {
         parse(src).unwrap().run(1000, 5).unwrap()

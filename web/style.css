@@ -116,3 +116,44 @@ footer {
   color: var(--muted);
   font-size: 0.8rem;
 }
+
+/* Circuit diagram and stepper */
+.circuit { padding: 0 2rem 2rem; }
+.diagram {
+  overflow-x: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0;
+}
+.diagram svg { display: block; }
+.wire { stroke: var(--line); stroke-width: 2; }
+.wire-label { fill: var(--muted); font: 12px ui-monospace, monospace; }
+.op { cursor: pointer; transition: opacity 0.15s; }
+.op.todo { opacity: 0.35; }
+.op .box { fill: #1f2633; stroke: var(--muted); stroke-width: 1.5; }
+.op.current .box { stroke: var(--accent); stroke-width: 2.5; fill: #22304d; }
+.op .link, .op .plus, .op .meter { stroke: var(--text); stroke-width: 2; fill: none; }
+.op .dot { fill: var(--text); }
+.op.current .link, .op.current .plus, .op.current .meter { stroke: var(--accent); }
+.op.current .dot { fill: var(--accent); }
+.gate-label { fill: var(--text); font: 600 13px ui-monospace, monospace; }
+.small { fill: var(--muted); font: 11px ui-monospace, monospace; }
+.op:hover .box { stroke: var(--accent); }
+
+.stepper { margin-top: 1rem; }
+.controls { display: flex; align-items: center; gap: 0.75rem; }
+.controls input { flex: 1; width: auto; accent-color: var(--accent); padding: 0; }
+.controls button { min-width: 2.75rem; min-height: 2.75rem; font-size: 1.1rem; }
+.controls button:disabled { opacity: 0.4; cursor: default; }
+#step-label { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 7rem; text-align: right; }
+.step-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
+@media (max-width: 900px) { .step-body { grid-template-columns: 1fr; } }
+h3 { font-size: 0.95rem; margin: 0 0 0.5rem; }
+#step-text { margin: 0; line-height: 1.5; max-width: 60ch; }
+@media (prefers-reduced-motion: reduce) { .op { transition: none; } }
