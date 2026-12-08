@@ -9,7 +9,7 @@ state-vector emulator written in Rust that reads
 Quantum export. Use it from the command line, as a Rust library, or in the
 browser through WebAssembly.
 
-**[▶ Try it in your browser](https://qwazertyx.github.io/Kets/)**: nothing to install, and nothing leaves your machine.
+**[▶ Try it in your browser](https://kets-tau.vercel.app)**: nothing to install, and nothing leaves your machine.
 
 ![The Kets web demo running Grover search](docs/screenshot.png)
 
@@ -126,9 +126,9 @@ cargo install wasm-bindgen-cli --version 0.2.130   # the version in Cargo.lock
 python3 -m http.server -d web 8000                 # open http://localhost:8000
 ```
 
-`web/` is a static site once built. CI deploys it to GitHub Pages on every
-push to `main`. To use Vercel or any other static host instead, deploy the
-built `web/` directory (for example `vercel deploy web`).
+`web/` is a static site once built: deploy that directory to any static
+host. The public demo runs on Vercel and is published with
+`vercel deploy --cwd web --prod` after `./scripts/build-web.sh`.
 
 ## Roadmap
 
