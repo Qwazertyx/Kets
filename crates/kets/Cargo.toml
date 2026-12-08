@@ -1,0 +1,15 @@
+[package]
+name = "kets"
+description = "A fast, dependency-light quantum circuit emulator with an OpenQASM 2.0 front-end"
+keywords = ["quantum", "simulator", "qasm", "qubit", "statevector"]
+categories = ["science", "simulation"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+num-complex = "0.4"
