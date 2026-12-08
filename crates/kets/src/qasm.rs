@@ -7,10 +7,17 @@
 //! Qiskit emits (`sx`, `p`, `rzz`, `cp`, `swap`, ...).
 
 use crate::Error;
-use crate::circuit::{Circuit, Op, Register};
+use crate::circuit::{Circuit, MAX_QUBITS, Op, Register};
 use crate::gates::{self, Matrix2};
 use std::collections::HashMap;
 use std::f64::consts::PI;
+
+/// Most classical bits a program may declare.
+pub const MAX_CLBITS: usize = 1 << 16;
+/// Most operations a program may expand to (custom gates can grow exponentially).
+pub const MAX_OPS: usize = 1_000_000;
+/// Most nodes in one parameter expression (bounds recursion depth).
+const MAX_EXPR_NODES: usize = 256;
 
 /// Parses OpenQASM 2.0 source into a [`Circuit`].
 pub fn parse(src: &str) -> Result<Circuit, Error> {
@@ -23,6 +30,7 @@ pub fn parse(src: &str) -> Result<Circuit, Error> {
         gates: HashMap::new(),
         stdlib: false,
         ops: vec![],
+        expr_nodes: 0,
     }
     .program()
 }
@@ -174,6 +182,8 @@ struct Parser {
     gates: HashMap<String, GateDef>,
     stdlib: bool,
     ops: Vec<Op>,
+    /// Nodes parsed so far in the current expression.
+    expr_nodes: usize,
 }
 
 impl Parser {
@@ -277,6 +287,22 @@ impl Parser {
                 if self.find_reg(&name).is_some() {
                     return self.err(format!("register `{name}` already declared"));
                 }
+                let (used, max, kind) = if word == "qreg" {
+                    (
+                        self.qregs.iter().map(|r| r.size).sum::<usize>(),
+                        MAX_QUBITS,
+                        "qubits",
+                    )
+                } else {
+                    (
+                        self.cregs.iter().map(|r| r.size).sum(),
+                        MAX_CLBITS,
+                        "classical bits",
+                    )
+                };
+                if size > max - used {
+                    return self.err(format!("too many {kind}: at most {max} in total"));
+                }
                 let regs = if word == "qreg" {
                     &mut self.qregs
                 } else {
@@ -299,6 +325,9 @@ impl Parser {
                 let Some(reg) = reg else {
                     return self.err(format!("unknown classical register `{name}`"));
                 };
+                if reg.size > 64 {
+                    return self.err("`if` supports registers of at most 64 bits");
+                }
                 self.expect("==")?;
                 let value = self.integer()? as u64;
                 self.expect(")")?;
@@ -306,15 +335,12 @@ impl Parser {
                 let line = self.line();
                 let word = self.ident()?;
                 self.quantum_op(&word, line)?;
-                let clbits: Vec<usize> = (reg.start..reg.start + reg.size).collect();
-                for op in &mut self.ops[start..] {
-                    let inner = std::mem::replace(op, Op::Reset(0));
-                    *op = Op::If {
-                        clbits: clbits.clone(),
-                        value,
-                        op: Box::new(inner),
-                    };
-                }
+                let ops = self.ops.split_off(start);
+                self.ops.push(Op::If {
+                    clbits: (reg.start..reg.start + reg.size).collect(),
+                    value,
+                    ops,
+                });
                 Ok(())
             }
             _ => self.quantum_op(&word, line),
@@ -401,6 +427,9 @@ impl Parser {
                 self.expect("->")?;
                 let c = self.operand(false)?;
                 self.expect(";")?;
+                if matches!(q, Operand::Reg { .. }) != matches!(c, Operand::Reg { .. }) {
+                    return self.err("measure needs two registers or two single bits");
+                }
                 for pair in self.broadcast(&[q, c])? {
                     self.ops.push(Op::Measure {
                         qubit: pair[0],
@@ -410,8 +439,9 @@ impl Parser {
                 Ok(())
             }
             "reset" => {
-                let operands = self.operands(true)?;
-                for q in self.broadcast(&operands)? {
+                let operand = self.operand(true)?;
+                self.expect(";")?;
+                for q in self.broadcast(&[operand])? {
                     self.ops.push(Op::Reset(q[0]));
                 }
                 Ok(())
@@ -434,7 +464,8 @@ impl Parser {
 
     fn gate_def(&mut self) -> Result<(), Error> {
         let name = self.ident()?;
-        if self.gates.contains_key(&name) || self.builtin_arity(&name).is_some() {
+        // Library gates may be redefined (older exporters emit their own `sx`, `rzz`, ...).
+        if self.gates.contains_key(&name) || name == "U" || name == "CX" {
             return self.err(format!("gate `{name}` already defined"));
         }
         let mut params = vec![];
@@ -452,6 +483,11 @@ impl Parser {
             args.push(self.ident()?);
             if !self.eat(",") {
                 break;
+            }
+        }
+        for (i, n) in params.iter().chain(&args).enumerate() {
+            if n == "pi" || params.iter().chain(&args).take(i).any(|m| m == n) {
+                return self.err(format!("invalid or duplicate name `{n}` in gate `{name}`"));
             }
         }
         self.expect("{")?;
@@ -516,6 +552,7 @@ impl Parser {
             return Ok(out);
         }
         loop {
+            self.expr_nodes = 0;
             out.push(self.expr(names)?);
             if !self.eat(",") {
                 break;
@@ -554,6 +591,10 @@ impl Parser {
     }
 
     fn unary(&mut self, names: &[String]) -> Result<Expr, Error> {
+        self.expr_nodes += 1;
+        if self.expr_nodes > MAX_EXPR_NODES {
+            return self.err("expression too long or too deeply nested");
+        }
         if self.eat("-") {
             return Ok(Expr::Neg(Box::new(self.unary(names)?)));
         }
@@ -662,6 +703,18 @@ impl Parser {
                 };
                 return Err(Error::at(line, format!("unknown gate `{name}`{hint}")));
             }
+        }
+        if params.iter().any(|v| !v.is_finite()) {
+            return Err(Error::at(
+                line,
+                format!("`{name}` got a parameter that is not a finite number"),
+            ));
+        }
+        if self.ops.len() >= MAX_OPS {
+            return Err(Error::at(
+                line,
+                format!("program expands to more than {MAX_OPS} operations"),
+            ));
         }
         for (i, a) in qubits.iter().enumerate() {
             if qubits[..i].contains(a) {

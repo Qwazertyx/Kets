@@ -113,6 +113,7 @@ Kets follows Qiskit, so results can be compared directly with IBM Quantum:
 
 - A state vector of *n* qubits takes 16 × 2ⁿ bytes: 30 qubits (16 GiB) is the
   hard limit, and the browser demo stops at 22 qubits.
+- A program may expand to at most 1,000,000 operations and 65,536 classical bits.
 - No noise models yet: results are those of a perfect quantum computer.
 - `opaque` gates and OpenQASM 3 are not supported.
 

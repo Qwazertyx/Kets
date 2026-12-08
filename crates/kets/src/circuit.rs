@@ -23,11 +23,12 @@ pub enum Op {
         clbit: usize,
     },
     Reset(usize),
-    /// Run `op` only if the classical bits `clbits` (little-endian) equal `value`.
+    /// Run `ops` only if the classical bits `clbits` (little-endian, at most 64)
+    /// equal `value`. The condition is checked once, before any of `ops` runs.
     If {
         clbits: Vec<usize>,
         value: u64,
-        op: Box<Op>,
+        ops: Vec<Op>,
     },
 }
 
@@ -115,9 +116,10 @@ impl Circuit {
                 c(*clbit);
             }
             Op::Reset(i) => q(*i),
-            Op::If { clbits, op, .. } => {
+            Op::If { clbits, ops, .. } => {
+                assert!(clbits.len() <= 64, "condition wider than 64 bits");
                 clbits.iter().for_each(|&i| c(i));
-                self.check(op);
+                ops.iter().for_each(|op| self.check(op));
             }
         }
     }
@@ -282,13 +284,13 @@ fn apply_op(op: &Op, state: &mut StateVector, bits: &mut [bool], rng: &mut Rng) 
         } => state.apply(matrix, *target, controls),
         Op::Measure { qubit, clbit } => bits[*clbit] = state.measure(*qubit, rng),
         Op::Reset(q) => state.reset(*q, rng),
-        Op::If { clbits, value, op } => {
+        Op::If { clbits, value, ops } => {
             let current = clbits
                 .iter()
                 .enumerate()
-                .fold(0u64, |acc, (k, &c)| acc | (bits[c] as u64) << k);
+                .fold(0u64, |acc, (k, &c)| acc | ((bits[c] as u64) << k));
             if current == *value {
-                apply_op(op, state, bits, rng);
+                ops.iter().for_each(|op| apply_op(op, state, bits, rng));
             }
         }
     }
@@ -329,11 +331,11 @@ mod tests {
         c.push(Op::If {
             clbits: vec![0, 1],
             value: 1,
-            op: Box::new(Op::Gate {
+            ops: vec![Op::Gate {
                 matrix: gates::x(),
                 target: 1,
                 controls: vec![],
-            }),
+            }],
         });
         c.measure(1, 1);
         assert_eq!(c.run(20, 0).unwrap()["11"], 20);
