@@ -200,7 +200,9 @@ python3 -m http.server -d web 8000                 # open http://localhost:8000
 
 Once built, `web/` is a static site that any static host can serve. The
 public demo runs on Vercel and is published with
-`vercel deploy --cwd web --prod`.
+`vercel deploy --cwd web --prod`. Git-triggered Vercel deployments are
+turned off in [`vercel.json`](vercel.json), because Vercel's build image
+cannot compile the WebAssembly package.
 
 ## Roadmap
 
