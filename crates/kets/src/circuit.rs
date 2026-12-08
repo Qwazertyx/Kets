@@ -183,7 +183,7 @@ impl Circuit {
                 Op::Measure { .. } => {}
                 Op::Reset(_) | Op::If { .. } => {
                     return Err(Error::new(
-                        "statevector is undefined for circuits with reset or if; use run() instead",
+                        "no single state vector: reset and if make the result depend on random measurements",
                     ));
                 }
             }

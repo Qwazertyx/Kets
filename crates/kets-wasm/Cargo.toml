@@ -1,0 +1,17 @@
+[package]
+name = "kets-wasm"
+description = "WebAssembly bindings for the Kets quantum emulator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kets = { path = "../kets", default-features = false }
+wasm-bindgen = "=0.2.130"

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kets — quantum circuits in your browser</title>
+  <meta name="description" content="Run OpenQASM 2.0 quantum programs locally in your browser with the Kets emulator (Rust + WebAssembly).">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1><span class="ket">|ψ⟩</span> Kets</h1>
+    <p>Quantum circuits in your browser. Rust + WebAssembly, nothing leaves your machine.</p>
+    <a href="https://github.com/Qwazertyx/Kets">GitHub</a>
+  </header>
+
+  <main>
+    <section class="editor">
+      <div class="toolbar">
+        <label>Example
+          <select id="example"></select>
+        </label>
+        <label>Shots
+          <input id="shots" type="number" min="1" max="1000000" value="1024">
+        </label>
+        <label>Seed
+          <input id="seed" type="number" min="0" placeholder="random">
+        </label>
+        <button id="run" type="button">Run <kbd>Ctrl ↵</kbd></button>
+      </div>
+      <textarea id="source" spellcheck="false" aria-label="OpenQASM 2.0 source"></textarea>
+      <p id="error" role="alert" hidden></p>
+    </section>
+
+    <section class="results" aria-live="polite">
+      <h2>Measurements <small id="meta"></small></h2>
+      <div id="counts" class="bars"><p class="hint">Press Run.</p></div>
+
+      <h2>State vector <small>before measurement</small></h2>
+      <div id="state"></div>
+    </section>
+  </main>
+
+  <footer>
+    Kets <span id="version"></span> · OpenQASM 2.0 · bit strings print the highest classical bit first, like Qiskit ·
+    state bar colour = amplitude phase (blue = 0)
+  </footer>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
