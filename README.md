@@ -9,7 +9,7 @@ state-vector emulator written in Rust that reads
 Quantum export. Use it from the command line, as a Rust library, or in the
 browser through WebAssembly.
 
-**[▶ Try it in your browser](https://kets-tau.vercel.app)**: nothing to install, and nothing leaves your machine.
+**[▶ Try it in your browser](https://vicokets.vercel.app)**: nothing to install, and nothing leaves your machine.
 
 ![The Kets web demo running Grover search](docs/screenshot.png)
 
